@@ -1,0 +1,16 @@
+{
+  "name": "MyImbas — Pengimbas Dokumen",
+  "short_name": "MyImbas",
+  "description": "Imbas dokumen ke PDF/JPG tanpa watermark dan tanpa iklan. Semua diproses dalam telefon.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3f6f8",
+  "theme_color": "#0f5c6e",
+  "lang": "ms",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
