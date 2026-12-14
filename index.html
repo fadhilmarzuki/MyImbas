@@ -93,7 +93,7 @@ input[type=file]{display:none}
 
 <!-- ============ SKRIN UTAMA ============ -->
 <section id="home" class="screen on">
-  <header><h1>MyImbas <small>pengimbas dokumen</small></h1><button class="ghost" id="btnInfo" aria-label="Maklumat">ⓘ</button></header>
+  <header><h1>MyImbas <small>pengimbas dokumen</small><div id="verTag" style="font-size:12px;font-weight:400;opacity:.75;margin-top:2px"></div></h1><button class="ghost" id="btnInfo" aria-label="Maklumat">ⓘ</button></header>
   <main>
     <div id="empty" class="empty">
       <div class="big">📄</div>
@@ -200,6 +200,8 @@ input[type=file]{display:none}
   <p><b>Privasi:</b> semua gambar diproses dalam pelayar telefon anda. Tiada gambar dihantar ke pelayan. Halaman hilang apabila aplikasi ditutup, jadi simpan atau kongsi dahulu.</p>
   <p><b>Tip imbasan yang baik:</b> letak dokumen atas permukaan gelap, pastikan cahaya rata, dan pegang telefon selari dengan kertas.</p>
   <p class="note">Kali pertama, pengesan tepi (±10 MB) dan OCR (±15 MB) dimuat turun. Selepas itu ia disimpan dalam telefon dan boleh digunakan tanpa internet.</p>
+  <h2 style="margin-top:18px">Sejarah versi</h2>
+  <div id="verLog" class="note"></div>
   <div class="row"><button data-close>Tutup</button></div>
 </div></div>
 
@@ -208,6 +210,13 @@ input[type=file]{display:none}
 
 <script>
 'use strict';
+// ===== VERSI APLIKASI — kemas kini setiap kali push =====
+const APP_VERSION = '1.1';
+const APP_DATE = '14 Dis 2026';
+const CHANGELOG = [
+  ['1.1', '14 Dis 2026', 'Kamera langsung dengan kotak hijau pengesan dokumen; mod Tunggal/Berkelompok; lampu suluh; paparan versi.'],
+  ['1.0', '14 Dis 2026', 'Versi pertama: imbas dari kamera/galeri, kesan tepi, luruskan, penapis, PDF/JPG, kongsi, OCR.'],
+];
 const $ = id => document.getElementById(id);
 const FILTERS = [['ajaib','✨ Ajaib'],['asal','Asal'],['kelabu','Kelabu'],['hp','Hitam-putih']];
 const MAX_SRC = 3000;   // had sisi panjang imej sumber
@@ -884,6 +893,8 @@ $('btnInfo').onclick = () => openModal('mInfo');
 
 window.addEventListener('beforeunload', e => { if (pages.length) { e.preventDefault(); e.returnValue = ''; } });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+$('verTag').textContent = `Versi ${APP_VERSION} · ${APP_DATE}`;
+$('verLog').innerHTML = CHANGELOG.map(([v, d, t]) => `<p style="margin:8px 0"><b>v${v}</b> (${d}): ${t}</p>`).join('');
 renderGrid();
 </script>
 </body>
