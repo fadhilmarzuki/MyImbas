@@ -69,6 +69,24 @@ textarea{min-height:45vh;font-size:15px;line-height:1.45}
 #toast.on{opacity:1}
 .note{font-size:14px;color:var(--mut);line-height:1.5}
 input[type=file]{display:none}
+/* kamera langsung */
+#cam{background:#000;color:#fff}
+.camwrap{flex:1;position:relative;overflow:hidden}
+.camwrap video,.camwrap canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.camtop{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:linear-gradient(rgba(0,0,0,.55),transparent)}
+.icon{background:rgba(0,0,0,.35);width:44px;height:44px;padding:0;border-radius:50%;font-size:20px}
+.icon.on{background:var(--acc);color:#14232b}
+.pill{background:rgba(0,0,0,.6);padding:7px 14px;border-radius:999px;font-size:14px}
+.mode{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);display:flex;background:rgba(0,0,0,.55);border-radius:999px;padding:4px}
+.mode button{background:transparent;padding:8px 18px;border-radius:999px;font-size:15px}
+.mode button.on{background:rgba(255,255,255,.28)}
+.camctl{display:flex;align-items:center;justify-content:space-around;padding:16px 10px calc(16px + env(safe-area-inset-bottom));background:#000}
+.icon2{background:transparent;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:24px;padding:6px;min-width:76px}
+.icon2 small{font-size:13px;font-weight:500}
+#camCount{background:var(--pri);border-radius:10px;min-width:40px;height:36px;display:flex;align-items:center;justify-content:center;font-size:17px}
+#shutter{width:78px;height:78px;border-radius:50%;background:#f4f4f4;border:6px solid #46c8a0;padding:0;box-shadow:0 0 0 3px #000 inset}
+#shutter:active{transform:scale(.93)}
+#camFlash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .15s}
 </style>
 </head>
 <body>
@@ -94,6 +112,26 @@ input[type=file]{display:none}
   </div>
   <input type="file" id="fCam" accept="image/*" capture="environment">
   <input type="file" id="fGal" accept="image/*" multiple>
+</section>
+
+<!-- ============ SKRIN KAMERA LANGSUNG ============ -->
+<section id="cam" class="screen">
+  <div class="camwrap">
+    <video id="vid" playsinline muted autoplay></video>
+    <canvas id="camOv"></canvas>
+    <div id="camFlash"></div>
+    <div class="camtop">
+      <button class="icon" id="camClose" aria-label="Tutup kamera">✕</button>
+      <span class="pill" id="camStat">Memuatkan pengesan…</span>
+      <button class="icon" id="camTorch" aria-label="Lampu suluh" style="visibility:hidden">⚡</button>
+    </div>
+    <div class="mode" id="camMode"><button data-m="single">Tunggal</button><button data-m="batch">Berkelompok</button></div>
+  </div>
+  <div class="camctl">
+    <button class="icon2" id="camGal">🖼️<small>Galeri</small></button>
+    <button id="shutter" aria-label="Tangkap gambar"></button>
+    <button class="icon2" id="camDone"><span id="camCount">0</span><small>Selesai</small></button>
+  </div>
 </section>
 
 <!-- ============ SKRIN POTONG ============ -->
@@ -259,40 +297,45 @@ function orderPts(p){
   return [tl, tr, br, bl].map(q => [q[0], q[1]]);
 }
 function fullQuad(src){ return [[0,0],[src.width,0],[src.width,src.height],[0,src.height]]; }
-async function detectCorners(src){
-  let cv;
-  try { cv = await getCV(); } catch (e) { console.warn(e); return null; }
-  const s = Math.min(1, DET / Math.max(src.width, src.height));
-  const sm = scaleCanvas(src, DET);
-  const mats = [];
-  const M = m => (mats.push(m), m);
+// cari sisi empat terbesar dalam kanvas kecil (koordinat kanvas itu)
+function quadFromCanvas(cv, sm){
+  const mats = [], M = m => (mats.push(m), m);
   let best = null;
   try {
     const mat = M(cv.imread(sm));
     const gray = M(new cv.Mat()); cv.cvtColor(mat, gray, cv.COLOR_RGBA2GRAY);
     cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0);
-    const edges = M(new cv.Mat()); cv.Canny(gray, edges, 50, 150);
+    const edges = M(new cv.Mat()); cv.Canny(gray, edges, 40, 130);
     const kernel = M(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3)));
+    cv.morphologyEx(edges, edges, cv.MORPH_CLOSE, kernel);
     cv.dilate(edges, edges, kernel);
     const contours = M(new cv.MatVector()), hier = M(new cv.Mat());
     cv.findContours(edges, contours, hier, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
-    const minA = sm.width * sm.height * 0.15; let bestA = 0;
+    const minA = sm.width * sm.height * 0.12; let bestA = 0;
     for (let i = 0; i < contours.size(); i++) {
       const c = contours.get(i); const a = cv.contourArea(c);
       if (a > minA && a > bestA) {
-        const peri = cv.arcLength(c, true); const ap = new cv.Mat();
-        cv.approxPolyDP(c, ap, 0.02 * peri, true);
-        if (ap.rows === 4 && cv.isContourConvex(ap)) {
-          const d = ap.data32S; best = [[d[0],d[1]],[d[2],d[3]],[d[4],d[5]],[d[6],d[7]]]; bestA = a;
+        const peri = cv.arcLength(c, true);
+        for (const eps of [0.02, 0.03, 0.045]) {
+          const ap = new cv.Mat(); cv.approxPolyDP(c, ap, eps * peri, true);
+          const ok = ap.rows === 4 && cv.isContourConvex(ap);
+          if (ok) { const d = ap.data32S; best = [[d[0],d[1]],[d[2],d[3]],[d[4],d[5]],[d[6],d[7]]]; bestA = a; }
+          ap.delete();
+          if (ok) break;
         }
-        ap.delete();
       }
       c.delete();
     }
   } catch (e) { console.warn(e); best = null; }
   finally { mats.forEach(m => { try { m.delete(); } catch (_) {} }); }
-  if (!best) return null;
-  return orderPts(best.map(p => [p[0] / s, p[1] / s]));
+  return best;
+}
+async function detectCorners(src){
+  let cv;
+  try { cv = await getCV(); } catch (e) { console.warn(e); return null; }
+  const sm = scaleCanvas(src, DET), s = sm.width / src.width;
+  const best = quadFromCanvas(cv, sm);
+  return best ? orderPts(best.map(p => [p[0] / s, p[1] / s])) : null;
 }
 
 /* ---------- pelurusan perspektif (homografi) ---------- */
@@ -454,7 +497,7 @@ function renderGrid(){
 }
 
 /* ---------- input kamera / galeri ---------- */
-$('btnCam').onclick = () => $('fCam').click();
+$('btnCam').onclick = () => openCamera();
 $('btnGal').onclick = () => $('fGal').click();
 $('fCam').onchange = e => handleFiles([...e.target.files], e.target);
 $('fGal').onchange = e => handleFiles([...e.target.files], e.target);
@@ -485,6 +528,134 @@ async function handleFiles(files, input){
     }
   } catch (e) { idle(); console.error(e); toast('Gagal membaca imej: ' + (e.message || e)); }
 }
+
+/* ---------- kamera langsung dengan pengesanan dokumen ---------- */
+let stream = null, camOn = false, liveQ = null, missN = 0, capturing = false;
+let camMode = 'single';
+try { camMode = localStorage.getItem('myimbas-mode') || 'single'; } catch (_) {}
+const liveCv = newCanvas(2, 2);
+const STAT_AIM = 'Halakan kamera ke dokumen';
+
+function setMode(m){
+  camMode = m;
+  $('camMode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  try { localStorage.setItem('myimbas-mode', m); } catch (_) {}
+}
+$('camMode').querySelectorAll('button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+setMode(camMode);
+function updCount(){ $('camCount').textContent = pages.length; }
+
+async function openCamera(){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('fCam').click(); return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+  } catch (e) {
+    console.warn(e);
+    toast('Kamera tidak dapat dibuka. Benarkan akses kamera dalam tetapan pelayar, atau guna Galeri.');
+    show('home'); return;
+  }
+  const v = $('vid'); v.srcObject = stream;
+  try { await v.play(); } catch (_) {}
+  camOn = true; liveQ = null; missN = 0; updCount();
+  show('cam');
+  const tr = stream.getVideoTracks()[0];
+  const caps = tr.getCapabilities ? tr.getCapabilities() : {};
+  $('camTorch').style.visibility = caps.torch ? 'visible' : 'hidden';
+  $('camTorch').classList.remove('on');
+  if (caps.focusMode && caps.focusMode.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+  $('camStat').style.display = '';
+  $('camStat').textContent = (window.cv && window.cv.Mat) ? STAT_AIM : 'Memuatkan pengesan… (kali pertama sahaja)';
+  getCV().then(() => { if (camOn) $('camStat').textContent = STAT_AIM; })
+         .catch(() => { if (camOn) $('camStat').textContent = 'Pengesan tidak tersedia (tiada internet)'; });
+  liveLoop();
+}
+function closeCamera(){
+  camOn = false; liveQ = null;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  $('vid').srcObject = null;
+}
+function liveLoop(){
+  if (!camOn) return;
+  const v = $('vid');
+  if (window.cv && window.cv.Mat && v.videoWidth && !capturing) {
+    const s = Math.min(1, 360 / Math.max(v.videoWidth, v.videoHeight));
+    const w = Math.round(v.videoWidth * s), h = Math.round(v.videoHeight * s);
+    if (liveCv.width !== w || liveCv.height !== h) { liveCv.width = w; liveCv.height = h; }
+    liveCv.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0, w, h);
+    let q = null;
+    try { q = quadFromCanvas(window.cv, liveCv); } catch (_) {}
+    if (q) {
+      q = orderPts(q.map(p => [p[0] / s, p[1] / s]));
+      liveQ = liveQ ? liveQ.map((p, i) => [p[0] + (q[i][0] - p[0]) * 0.6, p[1] + (q[i][1] - p[1]) * 0.6]) : q;
+      missN = 0;
+    } else if (++missN > 4) liveQ = null;
+    if ($('camStat').textContent === STAT_AIM) $('camStat').style.display = liveQ ? 'none' : '';
+  }
+  drawOverlay();
+  setTimeout(liveLoop, 110);
+}
+function drawOverlay(){
+  const ov = $('camOv'), v = $('vid'), dpr = window.devicePixelRatio || 1;
+  const W = ov.clientWidth, H = ov.clientHeight;
+  if (ov.width !== Math.round(W * dpr) || ov.height !== Math.round(H * dpr)) { ov.width = Math.round(W * dpr); ov.height = Math.round(H * dpr); }
+  const x = ov.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
+  if (!liveQ || !v.videoWidth) return;
+  // video dipaparkan dengan object-fit: cover
+  const sc = Math.max(W / v.videoWidth, H / v.videoHeight);
+  const ox = (W - v.videoWidth * sc) / 2, oy = (H - v.videoHeight * sc) / 2;
+  const P = liveQ.map(p => [ox + p[0] * sc, oy + p[1] * sc]);
+  x.beginPath(); x.moveTo(P[0][0], P[0][1]); for (let i = 1; i < 4; i++) x.lineTo(P[i][0], P[i][1]); x.closePath();
+  x.fillStyle = 'rgba(70,200,160,.18)'; x.fill();
+  x.lineWidth = 3; x.strokeStyle = '#46c8a0'; x.stroke();
+  P.forEach(p => { x.beginPath(); x.arc(p[0], p[1], 6, 0, 7); x.fillStyle = '#46c8a0'; x.fill(); });
+}
+async function grabPhoto(){
+  const v = $('vid'), tr = stream.getVideoTracks()[0];
+  // cuba foto resolusi penuh (Chrome Android); jika gagal, guna bingkai video
+  if ('ImageCapture' in window) {
+    try {
+      const blob = await new ImageCapture(tr).takePhoto();
+      const c = await fileToCanvas(blob);
+      if ((c.width > c.height) === (v.videoWidth > v.videoHeight)) return c;
+    } catch (e) { console.warn(e); }
+  }
+  const s = Math.min(1, MAX_SRC / Math.max(v.videoWidth, v.videoHeight));
+  const c = newCanvas(Math.round(v.videoWidth * s), Math.round(v.videoHeight * s));
+  c.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0, c.width, c.height);
+  return c;
+}
+$('shutter').onclick = async () => {
+  if (capturing || !stream) return;
+  capturing = true;
+  const fl = $('camFlash'); fl.style.opacity = '.85'; setTimeout(() => fl.style.opacity = '0', 140);
+  const v = $('vid'), snapQ = liveQ && liveQ.map(p => p.slice()), vw = v.videoWidth, vh = v.videoHeight;
+  try {
+    busy('Menangkap…');
+    const src = await grabPhoto();
+    let q = await detectCorners(src);
+    if (!q && snapQ) q = snapQ.map(p => [p[0] * src.width / vw, p[1] * src.height / vh]);
+    const p = makePage(src, q || fullQuad(src));
+    if (camMode === 'single') {
+      closeCamera(); cur = p; cropMode = 'new'; idle(); show('crop');
+      if (!q) toast('Tepi dokumen tidak dikesan. Sila laraskan secara manual.');
+    } else {
+      busy('Memproses halaman…'); await tick();
+      renderPage(p, true); pages.push(p); updCount(); idle();
+      toast(`Halaman ${pages.length} ditangkap` + (q ? '' : ' (tepi tidak dikesan — laras kemudian)'));
+    }
+  } catch (e) { idle(); console.error(e); toast('Gagal menangkap: ' + (e.message || e)); }
+  capturing = false;
+};
+$('camTorch').onclick = async () => {
+  if (!stream) return;
+  const b = $('camTorch'), on = !b.classList.contains('on');
+  try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); b.classList.toggle('on', on); } catch (_) {}
+};
+const leaveCam = () => { closeCamera(); renderGrid(); show('home'); };
+$('camClose').onclick = leaveCam;
+$('camDone').onclick = leaveCam;
+$('camGal').onclick = () => { leaveCam(); $('fGal').click(); };
 
 /* ---------- skrin potong ---------- */
 const cropCv = $('cropCv');
@@ -607,7 +778,7 @@ $('btnDel').onclick = () => {
   pages = pages.filter(p => p !== cur); cur = null; renderGrid(); show('home');
 };
 $('btnDone').onclick = () => { renderGrid(); show('home'); };
-$('btnMore').onclick = () => { renderGrid(); show('home'); $('fCam').click(); };
+$('btnMore').onclick = () => { renderGrid(); openCamera(); };
 $('btnOcr').onclick = () => runOcr(cur);
 
 /* ---------- OCR ---------- */

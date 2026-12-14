@@ -1,5 +1,5 @@
 // MyImbas service worker — cache aplikasi + pustaka CDN supaya boleh guna tanpa internet
-const V = 'myimbas-v1';
+const V = 'myimbas-v2';
 const CDN = 'myimbas-cdn';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
